@@ -1,0 +1,1 @@
+{"seq":1,"ts":"2026-10-09T10:16:54.591Z","actor":"system","action":"SERVER_START","entity":"system","entityId":"api","details":{"port":4000},"prevHash":"GENESIS","hash":"b002ffcd625fec52c4c30c760f9478261e559eda539584f7264e70058f2eb6a5"}

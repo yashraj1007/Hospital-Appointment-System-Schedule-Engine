@@ -1,0 +1,3 @@
+{"id":"1","recipientId":"doc1","title":"New Appointment Assigned","message":"Patient Vikram Malhotra has been scheduled for Cardiology consultation.","time":"","isRead":false,"type":"appointment","createdAt":"2026-10-08T18:54:52.000676Z"}
+{"id":"2","recipientId":"p1","title":"Appointment Confirmed","message":"Your appointment with Dr. Rahul Sharma has been confirmed.","time":"","isRead":false,"type":"appointment","createdAt":"2026-10-08T18:39:52.000676Z"}
+{"id":"3","recipientId":"admin1","title":"Triage System Alert","message":"New incoming patient requests are pending review.","time":"","isRead":false,"type":"system","createdAt":"2026-10-08T17:59:52.000676Z"}
