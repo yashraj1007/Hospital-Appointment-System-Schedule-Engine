@@ -201,7 +201,7 @@ export default function BookAppointment() {
 
         const newApp = await addAppointment({
           patientId: user?.id || 'p1',
-          patientName: formData.patientName || user?.name || 'Rahul Patil',
+          patientName: formData.patientName || user?.name || user?.username || 'Patient',
           phone: formData.phone,
           age: Number(formData.age) || 28,
           gender: formData.gender,
@@ -398,7 +398,7 @@ export default function BookAppointment() {
                       <input
                         type="text"
                         className="input-field"
-                        placeholder="e.g. Rahul Patil"
+                        placeholder="Enter patient full name"
                         value={formData.patientName}
                         onChange={e => setFormData({ ...formData, patientName: e.target.value })}
                         required

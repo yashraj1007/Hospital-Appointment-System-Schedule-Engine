@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import PanelLayout from '../../components/layout/PanelLayout';
 import { User, Mail, Phone, Camera, MapPin, Save, Stethoscope, Clock, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -9,16 +9,31 @@ export default function DoctorProfile() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [profile, setProfile] = useState({
-    name: user?.name || 'Dr. Rahul Sharma',
-    specialty: user?.specialty || 'Senior Cardiologist',
-    email: user?.email || 'dr.rahul@medicare.com',
+    name: user?.name || '',
+    specialty: user?.specialty || '',
+    email: user?.email || '',
     phone: user?.phone ? formatIndianPhoneInput(user.phone) : INDIAN_PHONE_PREFIX,
-    bio: user?.bio || 'Senior consultant with over 15 years of experience in interventional cardiology. Specialized in complex coronary interventions and preventive heart care.',
-    location: user?.location || 'Building A, Room 402',
-    availability: user?.availability || 'Mon - Fri (09:00 AM - 05:00 PM)',
-    education: 'MD, FACC - Harvard Medical School',
-    image: user?.image || 'https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?w=400&h=400&fit=crop',
+    bio: user?.bio || '',
+    location: user?.location || '',
+    availability: user?.availability || '',
+    education: '',
+    image: user?.image || '',
   });
+
+  useEffect(() => {
+    if (!user) return;
+    setProfile(prev => ({
+      ...prev,
+      name: user.name || '',
+      specialty: user.specialty || '',
+      email: user.email || '',
+      phone: user.phone ? formatIndianPhoneInput(user.phone) : INDIAN_PHONE_PREFIX,
+      bio: user.bio || '',
+      location: user.location || '',
+      availability: user.availability || '',
+      image: user.image || '',
+    }));
+  }, [user]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

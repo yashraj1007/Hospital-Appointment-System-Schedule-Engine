@@ -25,6 +25,7 @@ export interface UserAccount {
   location?: string;
   age?: number;
   gender?: string;
+  twoFactorEnabled?: boolean;
 }
 
 /** Doctor record shape returned by /api/doctors */

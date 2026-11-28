@@ -6,6 +6,9 @@ import { AlertCircle } from 'lucide-react';
 export default function Login() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [otp, setOtp] = useState('');
+  const [requiresTwoFactor, setRequiresTwoFactor] = useState(false);
+  const [twoFactorMessage, setTwoFactorMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -14,8 +17,13 @@ export default function Login() {
     e.preventDefault();
     setError(null);
     try {
-      const loggedInUser = await login(username.trim(), password);
-      navigate(`/${loggedInUser.role}/dashboard`);
+      const res = await login(username.trim(), password, undefined, requiresTwoFactor ? otp.trim() : undefined);
+      if (res.requiresTwoFactor) {
+        setRequiresTwoFactor(true);
+        setTwoFactorMessage(res.message);
+        return;
+      }
+      navigate(`/${res.user.role}/dashboard`);
     } catch (err: any) {
       setError(err.message || 'Invalid username/email or password');
     }
@@ -76,8 +84,27 @@ export default function Login() {
               />
             </div>
 
+            {requiresTwoFactor && (
+              <div>
+                <label className="label">Two-Factor Email OTP</label>
+                {twoFactorMessage && (
+                  <p className="text-xs font-semibold text-primary mb-2">{twoFactorMessage}</p>
+                )}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  className="input-field min-h-[44px] tracking-widest font-mono"
+                  placeholder="Enter 6-digit OTP"
+                  value={otp}
+                  onChange={(e) => { setOtp(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(null); }}
+                  required
+                />
+              </div>
+            )}
+
             <button type="submit" className="btn-primary w-full min-h-[44px]">
-              Sign In
+              {requiresTwoFactor ? 'Verify OTP & Sign In' : 'Sign In'}
             </button>
           </form>
 

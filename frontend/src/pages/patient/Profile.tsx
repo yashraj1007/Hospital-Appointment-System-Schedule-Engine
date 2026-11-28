@@ -257,7 +257,9 @@ export default function PatientProfile() {
                   <p className="text-sm text-secondary-text leading-relaxed">
                     Your unique Health Card ID allows you to access medical records across all MediCare branches.
                   </p>
-                  <p className="text-2xl font-black text-primary tracking-widest mt-4">8823 - 4492 - 1102</p>
+                  <p className="text-2xl font-black text-primary tracking-widest mt-4">
+                    {user?.id ? `MC-${user.id.toUpperCase()}` : '—'}
+                  </p>
                 </div>
               </div>
             </div>

@@ -88,3 +88,43 @@ export function revokeUserSessions(userId: string): void {
   for (const [k, v] of sessions) if (v.userId === userId) { sessions.delete(k); changed = true; }
   if (changed) saveSessions();
 }
+
+export function listUserSessions(userId: string, currentToken?: string) {
+  const now = Date.now();
+  const currentHash = currentToken ? sha(currentToken) : null;
+  const result: { id: string; expiresAt: number; isCurrent: boolean }[] = [];
+  for (const [tokenHash, s] of sessions) {
+    if (s.userId === userId && s.expiresAt > now) {
+      result.push({
+        id: tokenHash.slice(0, 12),
+        expiresAt: s.expiresAt,
+        isCurrent: currentHash === tokenHash,
+      });
+    }
+  }
+  return result.sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent) || b.expiresAt - a.expiresAt);
+}
+
+export function revokeSessionById(userId: string, sessionIdPrefix: string): boolean {
+  for (const [tokenHash, s] of sessions) {
+    if (s.userId === userId && tokenHash.startsWith(sessionIdPrefix)) {
+      sessions.delete(tokenHash);
+      saveSessions();
+      return true;
+    }
+  }
+  return false;
+}
+
+export function revokeOtherUserSessions(userId: string, currentToken?: string): number {
+  const currentHash = currentToken ? sha(currentToken) : null;
+  let count = 0;
+  for (const [tokenHash, s] of sessions) {
+    if (s.userId === userId && tokenHash !== currentHash) {
+      sessions.delete(tokenHash);
+      count++;
+    }
+  }
+  if (count > 0) saveSessions();
+  return count;
+}

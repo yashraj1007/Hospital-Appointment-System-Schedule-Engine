@@ -160,6 +160,7 @@ function verifyOtpForKey(
 
 const registerKey = (email: string) => `register:${normalizeEmail(email)}`;
 const recoveryKey = (email: string) => `recovery:${normalizeEmail(email)}`;
+const login2faKey = (email: string) => `2fa:${normalizeEmail(email)}`;
 
 export const issueEmailOtp = (rawEmail: string) => {
   const email = normalizeEmail(rawEmail);
@@ -200,6 +201,24 @@ export const verifyRecoveryOtp = (rawEmail: string, rawOtp: string) =>
 
 export function consumeRecoveryOtp(rawEmail: string): void {
   otpStore.delete(recoveryKey(rawEmail));
+}
+
+export const issueLoginOtp = (rawEmail: string) => {
+  const email = normalizeEmail(rawEmail);
+  return issueOtpForKey(
+    login2faKey(email),
+    email,
+    'MediCare Two-Factor Login OTP',
+    'MediCare Two-Factor Authentication',
+    'Use the following 6-digit OTP to complete your sign-in:'
+  );
+};
+
+export const verifyLoginOtp = (rawEmail: string, rawOtp: string) =>
+  verifyOtpForKey(login2faKey(rawEmail), rawOtp, 'Two-factor OTP verified');
+
+export function consumeLoginOtp(rawEmail: string): void {
+  otpStore.delete(login2faKey(rawEmail));
 }
 
 export async function sendUsernameReminderEmail(to: string, username: string): Promise<void> {

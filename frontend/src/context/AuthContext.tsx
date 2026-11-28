@@ -5,11 +5,15 @@ import type { UserAccount } from '../types';
 // Re-export for backward compatibility with any file that imports UserAccount from here
 export type { UserAccount };
 
+export type LoginResult =
+  | { requiresTwoFactor: true; email: string; message: string }
+  | { requiresTwoFactor: false; user: UserAccount };
+
 interface AuthContextType {
   user: UserAccount | null;
   doctorsList: UserAccount[];
   refreshDoctors: () => Promise<void>;
-  login: (usernameOrEmail: string, password: string, selectedRole?: string) => Promise<UserAccount>;
+  login: (usernameOrEmail: string, password: string, selectedRole?: string, otp?: string) => Promise<LoginResult>;
   register: (userData: { username: string; email: string; name: string; password: string; role?: 'patient'; phone?: string; age?: number; gender?: string; address?: string }) => Promise<UserAccount>;
   addDoctorByAdmin: (doctorData: any) => Promise<UserAccount>;
   updateDoctorByAdmin: (doctorId: string, updates: Partial<UserAccount>) => Promise<void>;
@@ -41,12 +45,25 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     loadDoctors();
   }, []);
 
-  const login = async (usernameOrEmail: string, password: string, selectedRole?: string) => {
-    const result = await api<{ token: string; user: UserAccount }>('/auth/login', {
+  const login = async (usernameOrEmail: string, password: string, selectedRole?: string, otp?: string): Promise<LoginResult> => {
+    const payload: Record<string, string> = { usernameOrEmail, password };
+    if (selectedRole) payload.role = selectedRole;
+    if (otp) payload.otp = otp;
+    const result = await api<{ requiresTwoFactor?: boolean; email?: string; message?: string; token?: string; user?: UserAccount }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify(selectedRole ? { usernameOrEmail, password, role: selectedRole } : { usernameOrEmail, password })
+      body: JSON.stringify(payload)
     });
-    setToken(result.token); setUser(result.user); await loadDoctors(); return result.user;
+    if (result.requiresTwoFactor) {
+      return {
+        requiresTwoFactor: true,
+        email: result.email || '',
+        message: result.message || 'Two-factor OTP sent to your email',
+      };
+    }
+    setToken(result.token!);
+    setUser(result.user!);
+    await loadDoctors();
+    return { requiresTwoFactor: false, user: result.user! };
   };
 
   const register = async (data: any) => {

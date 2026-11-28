@@ -235,15 +235,15 @@ export default function DoctorDashboard() {
               <div className="p-3 bg-white rounded-xl border border-border-gray text-[11px] space-y-1.5 font-medium text-dark">
                 <div className="flex justify-between">
                   <span className="text-red-600 font-bold">1. Emergency:</span>
-                  <span>Direct auto-confirm (Score 100k)</span>
+                  <span>Direct auto-confirm</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-warning-orange font-bold">2. High:</span>
-                  <span>Urgent Review (Score 50k)</span>
+                  <span>Urgent Review</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-primary font-bold">3. Normal / Routine:</span>
-                  <span>Standard Queue (Score 20k/10k)</span>
+                  <span>Standard Queue</span>
                 </div>
               </div>
             </div>

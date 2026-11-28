@@ -1,12 +1,24 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import PanelLayout from '../../components/layout/PanelLayout';
-import { User, Mail, Shield, Camera, Save, Key, Bell, Globe } from 'lucide-react';
+import { User, Mail, Shield, Camera, Save, Key, Bell, Globe, LogOut, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { api } from '../../services/api';
+
+interface ActiveSession {
+  id: string;
+  expiresAt: number;
+  isCurrent: boolean;
+}
 
 export default function AdminProfile() {
-  const { user, updateUserProfile } = useAuth();
+  const { user, updateUserProfile, logout } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isEditing, setIsEditing] = useState(false);
+  const [twoFactorLoading, setTwoFactorLoading] = useState(false);
+  const [showSessions, setShowSessions] = useState(false);
+  const [sessions, setSessions] = useState<ActiveSession[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [securityMessage, setSecurityMessage] = useState<string | null>(null);
   const [profile, setProfile] = useState({
     name: user?.name || 'Hospital Administrator',
     role: 'System Administrator',
@@ -16,6 +28,76 @@ export default function AdminProfile() {
     lastLogin: 'Today, ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     image: user?.image || ''
   });
+
+  useEffect(() => {
+    if (!user) return;
+    setProfile(prev => ({
+      ...prev,
+      name: user.name || prev.name,
+      email: user.email || prev.email,
+      image: user.image || ''
+    }));
+  }, [user]);
+
+  const loadSessions = async () => {
+    setSessionsLoading(true);
+    try {
+      const res = await api<{ sessions: ActiveSession[] }>('/auth/sessions');
+      setSessions(res.sessions || []);
+    } catch (err: any) {
+      setSecurityMessage(err.message || 'Unable to load active sessions');
+    } finally {
+      setSessionsLoading(false);
+    }
+  };
+
+  const handleToggleTwoFactor = async () => {
+    if (!user) return;
+    setTwoFactorLoading(true);
+    setSecurityMessage(null);
+    const nextEnabled = !user.twoFactorEnabled;
+    try {
+      await updateUserProfile(user.id, { twoFactorEnabled: nextEnabled });
+      setSecurityMessage(
+        nextEnabled
+          ? 'Two-Factor Authentication enabled (email OTP required on next login).'
+          : 'Two-Factor Authentication disabled.'
+      );
+    } catch (err: any) {
+      setSecurityMessage(err.message || 'Failed to update Two-Factor Authentication');
+    } finally {
+      setTwoFactorLoading(false);
+    }
+  };
+
+  const handleToggleSessions = async () => {
+    const next = !showSessions;
+    setShowSessions(next);
+    if (next) await loadSessions();
+  };
+
+  const handleRevokeSession = async (session: ActiveSession) => {
+    try {
+      await api(`/auth/sessions/${session.id}`, { method: 'DELETE' });
+      if (session.isCurrent) {
+        await logout();
+        return;
+      }
+      await loadSessions();
+    } catch (err: any) {
+      setSecurityMessage(err.message || 'Failed to revoke session');
+    }
+  };
+
+  const handleRevokeOtherSessions = async () => {
+    try {
+      const res = await api<{ message: string }>('/auth/sessions', { method: 'DELETE' });
+      setSecurityMessage(res.message);
+      await loadSessions();
+    } catch (err: any) {
+      setSecurityMessage(err.message || 'Failed to sign out other sessions');
+    }
+  };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -173,6 +255,11 @@ export default function AdminProfile() {
               <h3 className="font-bold text-dark mb-6 flex items-center gap-2">
                 <Key className="w-4 h-4 text-primary" /> Security & Access
               </h3>
+              {securityMessage && (
+                <div className="mb-4 p-3 rounded-xl bg-medical-cyan/50 border border-primary/20 text-xs font-semibold text-dark">
+                  {securityMessage}
+                </div>
+              )}
               <div className="space-y-4">
                 <div className="flex items-center justify-between p-4 bg-medical-cyan/30 rounded-xl border border-border-gray">
                   <div className="flex items-center gap-4">
@@ -180,23 +267,93 @@ export default function AdminProfile() {
                       <Bell className="w-5 h-5 text-primary" />
                     </div>
                     <div>
-                      <p className="text-sm font-bold text-dark">Two-Factor Authentication</p>
-                      <p className="text-xs text-secondary-text">Add an extra layer of security to your account.</p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-bold text-dark">Two-Factor Authentication</p>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${user?.twoFactorEnabled ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-secondary-text'}`}>
+                          {user?.twoFactorEnabled ? 'Enabled' : 'Disabled'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-secondary-text">Require a 6-digit email OTP when signing in to your account.</p>
                     </div>
                   </div>
-                  <button className="text-xs font-black text-primary uppercase tracking-widest hover:underline">Enable</button>
+                  <button
+                    type="button"
+                    disabled={twoFactorLoading}
+                    onClick={handleToggleTwoFactor}
+                    className="text-xs font-black text-primary uppercase tracking-widest hover:underline disabled:opacity-50"
+                  >
+                    {twoFactorLoading ? 'Saving...' : user?.twoFactorEnabled ? 'Disable' : 'Enable'}
+                  </button>
                 </div>
-                <div className="flex items-center justify-between p-4 bg-medical-cyan/30 rounded-xl border border-border-gray">
-                  <div className="flex items-center gap-4">
-                    <div className="bg-white p-2 rounded-lg">
-                      <Globe className="w-5 h-5 text-primary" />
+
+                <div className="p-4 bg-medical-cyan/30 rounded-xl border border-border-gray space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-4">
+                      <div className="bg-white p-2 rounded-lg">
+                        <Globe className="w-5 h-5 text-primary" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-dark">Session Management</p>
+                        <p className="text-xs text-secondary-text">Monitor and manage your active login sessions.</p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-sm font-bold text-dark">Session Management</p>
-                      <p className="text-xs text-secondary-text">Monitor and manage your active login sessions.</p>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={handleToggleSessions}
+                      className="text-xs font-black text-primary uppercase tracking-widest hover:underline"
+                    >
+                      {showSessions ? 'Hide' : 'Manage'}
+                    </button>
                   </div>
-                  <button className="text-xs font-black text-primary uppercase tracking-widest hover:underline">Manage</button>
+
+                  {showSessions && (
+                    <div className="pt-3 border-t border-border-gray space-y-3">
+                      {sessionsLoading ? (
+                        <p className="text-xs text-secondary-text">Loading active sessions...</p>
+                      ) : sessions.length === 0 ? (
+                        <p className="text-xs text-secondary-text">No active sessions found.</p>
+                      ) : (
+                        <>
+                          <div className="space-y-2">
+                            {sessions.map((s) => (
+                              <div key={s.id} className="flex items-center justify-between bg-white px-3 py-2.5 rounded-lg border border-border-gray">
+                                <div>
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-xs font-mono font-bold text-dark">Session #{s.id}</span>
+                                    {s.isCurrent && (
+                                      <span className="px-2 py-0.5 rounded-full bg-green-100 text-green-700 text-[10px] font-bold uppercase">
+                                        Current
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-[11px] text-secondary-text">
+                                    Expires {new Date(s.expiresAt).toLocaleString()}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRevokeSession(s)}
+                                  className="text-xs font-bold text-error-red hover:underline flex items-center gap-1"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  {s.isCurrent ? 'Sign Out' : 'Revoke'}
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                          {sessions.some(s => !s.isCurrent) && (
+                            <button
+                              type="button"
+                              onClick={handleRevokeOtherSessions}
+                              className="btn-secondary w-full text-xs flex items-center justify-center gap-2"
+                            >
+                              <LogOut className="w-3.5 h-3.5" /> Sign Out All Other Sessions
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

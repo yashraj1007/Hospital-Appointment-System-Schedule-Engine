@@ -18,6 +18,7 @@ export interface User {
   location?: string;
   age?: number;
   gender?: string;
+  twoFactorEnabled?: boolean;
 }
 
 export interface Doctor {

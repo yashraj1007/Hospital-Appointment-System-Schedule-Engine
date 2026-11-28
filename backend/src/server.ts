@@ -7,17 +7,29 @@ const __serverDir = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__serverDir, '../../.env') });
 dotenv.config();
 import { appointments, departments, doctors, notifications, users, addNotification, persistAll, logEvent, readLog, verifyLog, relativeTime, setActor, DATA_DIR } from './store.js';
-import { createToken, hashPassword, revokeToken, revokeUserSessions, verifyPassword } from './security.js';
 import {
+  createToken,
+  hashPassword,
+  listUserSessions,
+  revokeOtherUserSessions,
+  revokeSessionById,
+  revokeToken,
+  revokeUserSessions,
+  verifyPassword,
+} from './security.js';
+import {
+  consumeLoginOtp,
   consumeRecoveryOtp,
   consumeVerifiedEmail,
   EmailNotConfiguredError,
   isEmailVerified,
   isValidEmail,
   issueEmailOtp,
+  issueLoginOtp,
   issueRecoveryOtp,
   sendUsernameReminderEmail,
   verifyEmailOtp,
+  verifyLoginOtp,
   verifyRecoveryOtp,
 } from './otp.js';
 import { authenticate, publicUser, requireRole } from './middleware.js';
@@ -32,8 +44,8 @@ app.use(express.json({ limit: '1mb' }));
 
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', service: 'medicare-hospital-api', database: 'not-used', persistence: 'local-.dat-files', activityLog: verifyLog() }));
 
-app.post('/api/auth/login', (req, res) => {
-  const { usernameOrEmail, password, role } = req.body ?? {};
+app.post('/api/auth/login', async (req, res) => {
+  const { usernameOrEmail, password, role, otp } = req.body ?? {};
   if (!usernameOrEmail || !password) return res.status(400).json({ message: 'usernameOrEmail and password are required' });
   const identifier = String(usernameOrEmail).trim().toLowerCase();
   const user = users.find(u =>
@@ -44,6 +56,28 @@ app.post('/api/auth/login', (req, res) => {
     logEvent('LOGIN_FAILED', 'auth', String(usernameOrEmail).trim(), role ? { role } : {}, 'anonymous');
     return res.status(401).json({ message: 'Invalid username/email or password' });
   }
+
+  if (user.twoFactorEnabled) {
+    const trimmedOtp = String(otp ?? '').trim();
+    if (!trimmedOtp) {
+      try {
+        const issued = await issueLoginOtp(user.email);
+        if (!issued.ok) return res.status(issued.status).json({ message: issued.message });
+        return res.json({
+          requiresTwoFactor: true,
+          email: user.email,
+          message: `Two-factor OTP sent to ${user.email}`,
+        });
+      } catch (err: any) {
+        const status = err instanceof EmailNotConfiguredError ? 503 : 502;
+        return res.status(status).json({ message: err?.message || 'Unable to send 2FA OTP email' });
+      }
+    }
+    const check = verifyLoginOtp(user.email, trimmedOtp);
+    if (!check.ok) return res.status(check.status).json({ message: check.message });
+    consumeLoginOtp(user.email);
+  }
+
   const token = createToken(user.id);
   logEvent('LOGIN', 'auth', user.id, { role: user.role }, `${user.role}:${user.id}`);
   res.json({ token, user: publicUser(user) });
@@ -159,6 +193,25 @@ app.post('/api/auth/logout', authenticate, (req, res) => {
   res.json({ message: 'Logged out successfully' });
 });
 app.get('/api/auth/me', authenticate, (req, res) => res.json({ user: publicUser(req.authUser!) }));
+
+app.get('/api/auth/sessions', authenticate, (req, res) => {
+  const currentToken = req.header('authorization')?.replace(/^Bearer\s+/i, '');
+  res.json({ sessions: listUserSessions(req.authUser!.id, currentToken) });
+});
+
+app.delete('/api/auth/sessions', authenticate, (req, res) => {
+  const currentToken = req.header('authorization')?.replace(/^Bearer\s+/i, '');
+  const revoked = revokeOtherUserSessions(req.authUser!.id, currentToken);
+  logEvent('SESSIONS_REVOKED', 'auth', req.authUser!.id, { count: revoked });
+  res.json({ revoked, message: `Signed out of ${revoked} other session(s)` });
+});
+
+app.delete('/api/auth/sessions/:id', authenticate, (req, res) => {
+  const ok = revokeSessionById(req.authUser!.id, String(req.params.id));
+  if (!ok) return res.status(404).json({ message: 'Session not found' });
+  logEvent('SESSION_REVOKED', 'auth', req.authUser!.id, { sessionId: req.params.id });
+  res.json({ message: 'Session revoked' });
+});
 
 app.get('/api/departments', (_req, res) => res.json({ departments }));
 app.get('/api/doctors', (_req, res) => res.json({ doctors }));
@@ -384,7 +437,7 @@ app.patch('/api/auth/password', authenticate, (req, res) => {
 
 app.patch('/api/profile', authenticate, (req, res) => {
   const u = req.authUser!;
-  const allowed = ['name','phone','bio','location','image','availability','age','gender'] as const;
+  const allowed = ['name','phone','bio','location','image','availability','age','gender','twoFactorEnabled'] as const;
   for (const key of allowed) if (req.body?.[key] !== undefined) (u as any)[key] = req.body[key];
   persistAll();
   res.json({ user: publicUser(u) });
