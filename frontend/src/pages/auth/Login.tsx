@@ -1,57 +1,25 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { AlertCircle, Info } from 'lucide-react';
-
-const ROLE_HINTS: Record<string, { label: string; examples: string[] }> = {
-  patient: {
-    label: 'Patient',
-    examples: ['Username: patient  |  Password: password123']
-  },
-  doctor: {
-    label: 'Doctor',
-    examples: [
-      'dr.rahul  |  password123  (Cardiology)',
-      'dr.priya  |  password123  (Pediatrics)',
-      'dr.amit   |  password123  (Orthopedics)',
-      'dr.sneha  |  password123  (Dermatology)',
-    ]
-  },
-  admin: {
-    label: 'Administrator',
-    examples: ['Username: admin  |  Password: password123']
-  }
-};
+import { AlertCircle } from 'lucide-react';
 
 export default function Login() {
-  const [role, setRole] = useState('patient');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [showHints, setShowHints] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
-
-  const handleRoleChange = (newRole: string) => {
-    setRole(newRole);
-    setUsername('');
-    setPassword('');
-    setError(null);
-    setShowHints(false);
-  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     try {
-      await login(username.trim(), password, role);
-      navigate(`/${role}/dashboard`);
+      const loggedInUser = await login(username.trim(), password);
+      navigate(`/${loggedInUser.role}/dashboard`);
     } catch (err: any) {
-      setError(err.message || 'Invalid credentials for selected role');
+      setError(err.message || 'Invalid username/email or password');
     }
   };
-
-  const hints = ROLE_HINTS[role];
 
   return (
     <div className="min-h-screen bg-medical-cyan flex items-center justify-center p-4 sm:p-6 lg:p-8">
@@ -76,51 +44,12 @@ export default function Login() {
 
           <form onSubmit={handleLogin} className="space-y-5">
             <div>
-              <label className="label">Login as</label>
-              <select
-                value={role}
-                onChange={(e) => handleRoleChange(e.target.value)}
-                className="input-field min-h-[44px]"
-              >
-                <option value="patient">Patient</option>
-                <option value="doctor">Doctor</option>
-                <option value="admin">Administrator</option>
-              </select>
-            </div>
-
-            {/* Credential hint box */}
-            <div className="rounded-xl border border-border-gray bg-medical-cyan/40 overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setShowHints(h => !h)}
-                className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-bold text-secondary-text hover:text-primary transition-colors"
-              >
-                <span className="flex items-center gap-2">
-                  <Info className="w-3.5 h-3.5" />
-                  Show {hints.label} credentials
-                </span>
-                <span>{showHints ? '▲' : '▼'}</span>
-              </button>
-              {showHints && (
-                <div className="px-4 pb-3 space-y-1">
-                  {hints.examples.map((ex, i) => (
-                    <p key={i} className="text-[11px] font-mono text-dark/70 bg-white/60 rounded px-2 py-1">{ex}</p>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div>
               <label className="label">Username or Email</label>
               <input
                 type="text"
                 id="login-username"
                 className="input-field min-h-[44px]"
-                placeholder={
-                  role === 'patient' ? 'patient' :
-                  role === 'doctor' ? 'e.g. dr.rahul' :
-                  'admin'
-                }
+                placeholder="Enter username or email"
                 value={username}
                 onChange={(e) => { setUsername(e.target.value); setError(null); }}
                 required
@@ -129,7 +58,12 @@ export default function Login() {
             </div>
 
             <div>
-              <label className="label">Password</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="label mb-0">Password</label>
+                <Link to="/forgot-account" className="text-xs font-semibold text-primary hover:underline">
+                  Forgot username or password?
+                </Link>
+              </div>
               <input
                 type="password"
                 id="login-password"
@@ -143,7 +77,7 @@ export default function Login() {
             </div>
 
             <button type="submit" className="btn-primary w-full min-h-[44px]">
-              Sign In as {role === 'patient' ? 'Patient' : role === 'doctor' ? 'Doctor' : 'Administrator'}
+              Sign In
             </button>
           </form>
 

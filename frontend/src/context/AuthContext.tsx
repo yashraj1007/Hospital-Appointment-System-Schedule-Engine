@@ -9,7 +9,7 @@ interface AuthContextType {
   user: UserAccount | null;
   doctorsList: UserAccount[];
   refreshDoctors: () => Promise<void>;
-  login: (usernameOrEmail: string, password?: string, selectedRole?: string) => Promise<UserAccount>;
+  login: (usernameOrEmail: string, password: string, selectedRole?: string) => Promise<UserAccount>;
   register: (userData: { username: string; email: string; name: string; password: string; role?: 'patient'; phone?: string; age?: number; gender?: string; address?: string }) => Promise<UserAccount>;
   addDoctorByAdmin: (doctorData: any) => Promise<UserAccount>;
   updateDoctorByAdmin: (doctorId: string, updates: Partial<UserAccount>) => Promise<void>;
@@ -41,9 +41,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     loadDoctors();
   }, []);
 
-  const login = async (usernameOrEmail: string, password = 'password123', selectedRole = 'patient') => {
+  const login = async (usernameOrEmail: string, password: string, selectedRole?: string) => {
     const result = await api<{ token: string; user: UserAccount }>('/auth/login', {
-      method: 'POST', body: JSON.stringify({ usernameOrEmail, password, role: selectedRole })
+      method: 'POST',
+      body: JSON.stringify(selectedRole ? { usernameOrEmail, password, role: selectedRole } : { usernameOrEmail, password })
     });
     setToken(result.token); setUser(result.user); await loadDoctors(); return result.user;
   };

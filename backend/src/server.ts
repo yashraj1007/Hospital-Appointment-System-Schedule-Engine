@@ -8,6 +8,18 @@ dotenv.config({ path: path.resolve(__serverDir, '../../.env') });
 dotenv.config();
 import { appointments, departments, doctors, notifications, users, addNotification, persistAll, logEvent, readLog, verifyLog, relativeTime, setActor, DATA_DIR } from './store.js';
 import { createToken, hashPassword, revokeToken, revokeUserSessions, verifyPassword } from './security.js';
+import {
+  consumeRecoveryOtp,
+  consumeVerifiedEmail,
+  EmailNotConfiguredError,
+  isEmailVerified,
+  isValidEmail,
+  issueEmailOtp,
+  issueRecoveryOtp,
+  sendUsernameReminderEmail,
+  verifyEmailOtp,
+  verifyRecoveryOtp,
+} from './otp.js';
 import { authenticate, publicUser, requireRole } from './middleware.js';
 import { buildSystemMonitor } from './systemMonitor.js';
 import type { Appointment, AppointmentPriority, AppointmentStatus, Role } from './types.js';
@@ -22,28 +34,123 @@ app.get('/api/health', (_req, res) => res.json({ status: 'ok', service: 'medicar
 
 app.post('/api/auth/login', (req, res) => {
   const { usernameOrEmail, password, role } = req.body ?? {};
-  if (!usernameOrEmail || !password || !role) return res.status(400).json({ message: 'usernameOrEmail, password and role are required' });
-  const user = users.find(u => (u.username.toLowerCase() === String(usernameOrEmail).trim().toLowerCase() || u.email.toLowerCase() === String(usernameOrEmail).trim().toLowerCase() || u.id.toLowerCase() === String(usernameOrEmail).trim().toLowerCase()) && u.role === role);
+  if (!usernameOrEmail || !password) return res.status(400).json({ message: 'usernameOrEmail and password are required' });
+  const identifier = String(usernameOrEmail).trim().toLowerCase();
+  const user = users.find(u =>
+    (u.username.toLowerCase() === identifier || u.email.toLowerCase() === identifier || u.id.toLowerCase() === identifier) &&
+    (!role || u.role === role)
+  );
   if (!user || !verifyPassword(String(password), user.passwordHash)) {
-    logEvent('LOGIN_FAILED', 'auth', String(usernameOrEmail).trim(), { role }, 'anonymous');
-    return res.status(401).json({ message: 'Invalid credentials for selected role' });
+    logEvent('LOGIN_FAILED', 'auth', String(usernameOrEmail).trim(), role ? { role } : {}, 'anonymous');
+    return res.status(401).json({ message: 'Invalid username/email or password' });
   }
   const token = createToken(user.id);
   logEvent('LOGIN', 'auth', user.id, { role: user.role }, `${user.role}:${user.id}`);
   res.json({ token, user: publicUser(user) });
 });
 
+app.post('/api/auth/send-otp', async (req, res) => {
+  const email = String(req.body?.email ?? '').trim().toLowerCase();
+  if (!isValidEmail(email)) return res.status(400).json({ message: 'Please enter a valid email address' });
+  if (users.some(u => u.email.toLowerCase() === email)) return res.status(409).json({ message: 'Email is already registered' });
+  try {
+    const result = await issueEmailOtp(email);
+    if (!result.ok) return res.status(result.status).json({ message: result.message });
+    res.json({ message: result.message, expiresInSeconds: result.expiresInSeconds });
+  } catch (err: any) {
+    console.error('[OTP] Send error:', err);
+    const status = err instanceof EmailNotConfiguredError ? 503 : 502;
+    res.status(status).json({ message: err?.message || 'Unable to send OTP email' });
+  }
+});
+
+app.post('/api/auth/verify-otp', (req, res) => {
+  const email = String(req.body?.email ?? '').trim().toLowerCase();
+  const otp = String(req.body?.otp ?? '').trim();
+  if (!isValidEmail(email) || !/^\d{6}$/.test(otp)) {
+    return res.status(400).json({ message: 'Valid email and 6-digit OTP are required' });
+  }
+  const result = verifyEmailOtp(email, otp);
+  if (!result.ok) return res.status(result.status).json({ message: result.message });
+  res.json({ verified: true, message: result.message });
+});
+
 app.post('/api/auth/register', (req, res) => {
   const { username, email, name, password, phone, age, gender, address } = req.body ?? {};
   if (!username || !email || !name || !password) return res.status(400).json({ message: 'username, email, name and password are required' });
+  const normalizedEmail = String(email).trim().toLowerCase();
+  if (!isEmailVerified(normalizedEmail)) return res.status(400).json({ message: 'Please verify your email address with the OTP first' });
   if (String(password).length < 8) return res.status(400).json({ message: 'Password must be at least 8 characters long' });
-  if (users.some(u => u.username.toLowerCase() === String(username).trim().toLowerCase() || u.email.toLowerCase() === String(email).trim().toLowerCase())) return res.status(409).json({ message: 'Username or email is already registered' });
+  if (users.some(u => u.username.toLowerCase() === String(username).trim().toLowerCase() || u.email.toLowerCase() === normalizedEmail)) return res.status(409).json({ message: 'Username or email is already registered' });
   const id = `p${Date.now()}`;
-  const user = { id, username: String(username).trim(), email: String(email).trim().toLowerCase(), name: String(name).trim(), passwordHash: hashPassword(String(password)), role: 'patient' as const, phone: phone?.trim(), location: address?.trim(), age: age !== undefined && age !== '' ? Number(age) : undefined, gender: gender || undefined };
+  const user = { id, username: String(username).trim(), email: normalizedEmail, name: String(name).trim(), passwordHash: hashPassword(String(password)), role: 'patient' as const, phone: phone?.trim(), location: address?.trim(), age: age !== undefined && age !== '' ? Number(age) : undefined, gender: gender || undefined };
   setActor('anonymous');
   users.push(user);
+  consumeVerifiedEmail(normalizedEmail);
   persistAll();
   res.status(201).json({ user: publicUser(user), message: 'Account registered successfully' });
+});
+
+app.post('/api/auth/forgot-send-otp', async (req, res) => {
+  const email = String(req.body?.email ?? '').trim().toLowerCase();
+  if (!isValidEmail(email)) return res.status(400).json({ message: 'Please enter a valid email address' });
+  const user = users.find(u => u.email.toLowerCase() === email);
+  if (!user) return res.status(404).json({ message: 'No account found with that email address' });
+  try {
+    const result = await issueRecoveryOtp(email);
+    if (!result.ok) return res.status(result.status).json({ message: result.message });
+    res.json({ message: result.message, expiresInSeconds: result.expiresInSeconds });
+  } catch (err: any) {
+    console.error('[OTP] Recovery send error:', err);
+    const status = err instanceof EmailNotConfiguredError ? 503 : 502;
+    res.status(status).json({ message: err?.message || 'Unable to send recovery OTP' });
+  }
+});
+
+app.post('/api/auth/forgot-username', async (req, res) => {
+  const email = String(req.body?.email ?? '').trim().toLowerCase();
+  const otp = String(req.body?.otp ?? '').trim();
+  if (!isValidEmail(email) || !/^\d{6}$/.test(otp)) {
+    return res.status(400).json({ message: 'Valid email and 6-digit OTP are required' });
+  }
+  const user = users.find(u => u.email.toLowerCase() === email);
+  if (!user) return res.status(404).json({ message: 'No account found with that email address' });
+  const verification = verifyRecoveryOtp(email, otp);
+  if (!verification.ok) return res.status(verification.status).json({ message: verification.message });
+  try {
+    await sendUsernameReminderEmail(email, user.username);
+    consumeRecoveryOtp(email);
+    logEvent('USERNAME_RECOVERY', 'auth', user.id, { role: user.role }, `${user.role}:${user.id}`);
+    res.json({ username: user.username, message: `Your username has been sent to ${email}` });
+  } catch (err: any) {
+    console.error('[OTP] Username reminder error:', err);
+    const status = err instanceof EmailNotConfiguredError ? 503 : 502;
+    res.status(status).json({ message: err?.message || 'Unable to send username reminder email' });
+  }
+});
+
+app.post('/api/auth/reset-password', (req, res) => {
+  const email = String(req.body?.email ?? '').trim().toLowerCase();
+  const otp = String(req.body?.otp ?? '').trim();
+  const newPassword = String(req.body?.newPassword ?? '');
+  if (!isValidEmail(email) || !/^\d{6}$/.test(otp)) {
+    return res.status(400).json({ message: 'Valid email and 6-digit OTP are required' });
+  }
+  if (newPassword.length < 8) {
+    return res.status(400).json({ message: 'New password must be at least 8 characters long' });
+  }
+  const user = users.find(u => u.email.toLowerCase() === email);
+  if (!user) return res.status(404).json({ message: 'No account found with that email address' });
+  const verification = verifyRecoveryOtp(email, otp);
+  if (!verification.ok) return res.status(verification.status).json({ message: verification.message });
+
+  setActor(`${user.role}:${user.id}`);
+  user.passwordHash = hashPassword(newPassword);
+  revokeUserSessions(user.id);
+  consumeRecoveryOtp(email);
+  logEvent('PASSWORD_RESET', 'auth', user.id, { role: user.role });
+  persistAll();
+  res.json({ message: 'Password reset successfully. Please sign in with your new password.' });
 });
 
 app.post('/api/auth/logout', authenticate, (req, res) => {

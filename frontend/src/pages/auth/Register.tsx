@@ -1,15 +1,28 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Heart, AlertCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { clsx } from 'clsx';
 import { formatIndianPhoneInput, INDIAN_PHONE_PREFIX, isValidIndianPhone } from '../../utils/phone';
+import { api } from '../../services/api';
 
 export default function Register() {
   const [step, setStep] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  const [otp, setOtp] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [otpLoading, setOtpLoading] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [otpNotice, setOtpNotice] = useState<string | null>(null);
   const { register } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown(c => c - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -24,6 +37,53 @@ export default function Register() {
     confirmPassword: ''
   });
 
+  const handleSendOtp = async () => {
+    setError(null);
+    setOtpNotice(null);
+    const email = formData.email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError('Please enter a valid email address first.');
+      return;
+    }
+    setOtpLoading(true);
+    try {
+      const res = await api<{ message: string }>('/auth/send-otp', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      });
+      setOtpSent(true);
+      setEmailVerified(false);
+      setOtp('');
+      setResendCooldown(30);
+      setOtpNotice(res.message);
+    } catch (err: any) {
+      setError(err.message || 'Failed to send OTP');
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    setError(null);
+    if (!/^\d{6}$/.test(otp.trim())) {
+      setError('Please enter the 6-digit OTP sent to your email.');
+      return;
+    }
+    setOtpLoading(true);
+    try {
+      await api<{ verified: boolean; message: string }>('/auth/verify-otp', {
+        method: 'POST',
+        body: JSON.stringify({ email: formData.email.trim(), otp: otp.trim() }),
+      });
+      setEmailVerified(true);
+      setOtpNotice('Email verified successfully.');
+    } catch (err: any) {
+      setError(err.message || 'Invalid OTP');
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -35,6 +95,10 @@ export default function Register() {
       }
       if (!isValidIndianPhone(formData.phone)) {
         setError('Please enter a valid 10-digit Indian phone number after +91.');
+        return;
+      }
+      if (!emailVerified) {
+        setError('Please verify your email address with the OTP before continuing.');
         return;
       }
       setStep(2);
@@ -144,14 +208,57 @@ export default function Register() {
                 </div>
                 <div>
                   <label className="label">Email Address</label>
-                  <input
-                    type="email"
-                    className="input-field min-h-[44px]"
-                    placeholder="name@example.com"
-                    value={formData.email}
-                    onChange={e => setFormData({ ...formData, email: e.target.value })}
-                    required
-                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="email"
+                      className="input-field min-h-[44px] flex-1"
+                      placeholder="name@example.com"
+                      value={formData.email}
+                      onChange={e => {
+                        setFormData({ ...formData, email: e.target.value });
+                        setEmailVerified(false);
+                        setOtpSent(false);
+                        setOtp('');
+                        setOtpNotice(null);
+                      }}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSendOtp}
+                      disabled={otpLoading || resendCooldown > 0}
+                      className="btn-secondary min-h-[44px] px-4 whitespace-nowrap text-xs font-bold disabled:opacity-50"
+                    >
+                      {resendCooldown > 0 ? `Resend (${resendCooldown}s)` : otpSent ? 'Resend OTP' : 'Send OTP'}
+                    </button>
+                  </div>
+                  {otpNotice && (
+                    <p className={clsx('mt-2 text-xs font-semibold flex items-center gap-1.5', emailVerified ? 'text-green-600' : 'text-primary')}>
+                      {emailVerified && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                      <span>{otpNotice}</span>
+                    </p>
+                  )}
+                  {otpSent && !emailVerified && (
+                    <div className="mt-3 flex gap-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        className="input-field min-h-[44px] flex-1 tracking-widest font-mono"
+                        placeholder="Enter 6-digit OTP"
+                        value={otp}
+                        onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleVerifyOtp}
+                        disabled={otpLoading || otp.length !== 6}
+                        className="btn-primary min-h-[44px] px-5 whitespace-nowrap text-xs font-bold disabled:opacity-50"
+                      >
+                        Verify OTP
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (

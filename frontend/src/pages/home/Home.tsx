@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Heart, Shield, Activity, Calendar, Users, MapPin, Phone, Mail, ChevronRight, CheckCircle2, Award, Clock } from 'lucide-react';
+import { Heart, Shield, Activity, Calendar, Users, MapPin, Phone, Mail, ChevronRight, ChevronDown, CheckCircle2, Award, Clock } from 'lucide-react';
 import { api } from '../../services/api';
 import Footer from '../../components/layout/Footer';
 
@@ -9,6 +9,11 @@ export default function Home() {
   const [departments, setDepartments] = useState<string[]>([]);
   const [doctors, setDoctors] = useState<any[]>([]);
   const [showAllDoctors, setShowAllDoctors] = useState(false);
+  const [expandedDepartment, setExpandedDepartment] = useState<string | null>(null);
+
+  const toggleDepartment = (name: string) => {
+    setExpandedDepartment(prev => (prev === name ? null : name));
+  };
 
   useEffect(() => {
     Promise.all([api<{ departments: string[] }>('/departments'), api<{ doctors: any[] }>('/doctors')])
@@ -185,32 +190,68 @@ export default function Home() {
         </div>
         <div className="container mx-auto px-4 grid sm:grid-cols-2 lg:grid-cols-3 gap-8">
           {[
-            { name: 'Cardiology', image: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=600&h=400&fit=crop', desc: 'Comprehensive heart care and cardiovascular surgery.' },
-            { name: 'Neurology', image: 'https://images.unsplash.com/photo-1559757175-5700dde675bc?w=600&h=400&fit=crop', desc: 'Expert diagnosis for brain and nervous system disorders.' },
-            { name: 'Pediatrics', image: 'https://images.unsplash.com/photo-1502740479091-635887520276?w=600&h=400&fit=crop', desc: 'Specialized healthcare for infants, children, and teens.' },
-          ].map((dept, i) => (
-            <div key={i} className="card overflow-hidden group hover:border-primary transition-all">
-              <div className="h-48 overflow-hidden relative">
-                <img 
-                  src={dept.image} 
-                  alt={dept.name} 
-                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
-                />
-              </div>
-              <div className="p-6">
-                <div className="flex items-center gap-3 mb-3">
-                  <div className="bg-medical-cyan p-2 rounded-lg">
-                    <Activity className="w-5 h-5 text-primary" />
-                  </div>
-                  <h3 className="font-bold text-dark text-lg">{dept.name}</h3>
+            {
+              name: 'Cardiology',
+              image: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=600&h=400&fit=crop',
+              desc: 'Comprehensive heart care and cardiovascular surgery.',
+              details: 'Our Cardiology unit offers 24/7 emergency cardiac response, echocardiography, angioplasty, and preventive heart screenings. Board-certified cardiologists create personalized treatment and recovery plans for hypertension, arrhythmia, and coronary artery disease.',
+            },
+            {
+              name: 'Neurology',
+              image: 'https://images.unsplash.com/photo-1559757175-5700dde675bc?w=600&h=400&fit=crop',
+              desc: 'Expert diagnosis for brain and nervous system disorders.',
+              details: 'Equipped with advanced MRI, EEG, and neuro-diagnostic labs, our Neurology team treats stroke, epilepsy, migraines, and movement disorders. Patients receive coordinated care from early evaluation through long-term neuro-rehabilitation.',
+            },
+            {
+              name: 'Pediatrics',
+              image: 'https://images.unsplash.com/photo-1502740479091-635887520276?w=600&h=400&fit=crop',
+              desc: 'Specialized healthcare for infants, children, and teens.',
+              details: 'From routine immunizations and developmental checkups to acute pediatric care, our child-friendly clinic supports every stage of growth. Dedicated pediatricians work closely with parents to ensure gentle, evidence-based treatment.',
+            },
+          ].map((dept, i) => {
+            const isExpanded = expandedDepartment === dept.name;
+            return (
+              <div
+                key={i}
+                onClick={() => toggleDepartment(dept.name)}
+                className={`card overflow-hidden group cursor-pointer transition-all ${isExpanded ? 'border-primary shadow-lg' : 'hover:border-primary'}`}
+              >
+                <div className="h-48 overflow-hidden relative">
+                  <img 
+                    src={dept.image} 
+                    alt={dept.name} 
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
+                  />
                 </div>
-                <p className="text-sm text-secondary-text leading-relaxed mb-4">{dept.desc}</p>
-                <button className="text-xs font-black text-primary uppercase tracking-widest flex items-center gap-2 hover:underline">
-                  Learn More <ChevronRight className="w-3 h-3" />
-                </button>
+                <div className="p-6">
+                  <div className="flex items-center gap-3 mb-3">
+                    <div className="bg-medical-cyan p-2 rounded-lg">
+                      <Activity className="w-5 h-5 text-primary" />
+                    </div>
+                    <h3 className="font-bold text-dark text-lg">{dept.name}</h3>
+                  </div>
+                  <p className="text-sm text-secondary-text leading-relaxed mb-4">{dept.desc}</p>
+                  {isExpanded && (
+                    <div className="mb-4 rounded-xl bg-medical-cyan/40 border border-primary/15 p-3.5 text-sm text-secondary-text leading-relaxed animate-in fade-in duration-200">
+                      {dept.details}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleDepartment(dept.name);
+                    }}
+                    className="text-xs font-black text-primary uppercase tracking-widest flex items-center gap-2 hover:underline"
+                  >
+                    {isExpanded ? 'Show Less' : 'Learn More'}
+                    {isExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 

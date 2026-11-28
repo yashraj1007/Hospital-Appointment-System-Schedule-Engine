@@ -1,25 +1,35 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import PanelLayout from '../../components/layout/PanelLayout';
-import { User, Mail, Phone, MapPin, Calendar, Shield, Edit3, Heart, Save, Camera } from 'lucide-react';
+import { User, Shield, Edit3, Heart, Camera } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { formatIndianPhoneInput, INDIAN_PHONE_PREFIX } from '../../utils/phone';
+import type { UserAccount } from '../../types';
+
+function buildProfileState(user: UserAccount | null) {
+  return {
+    name: user?.name || '',
+    email: user?.email || '',
+    phone: user?.phone ? formatIndianPhoneInput(user.phone) : INDIAN_PHONE_PREFIX,
+    age: user?.age !== undefined ? String(user.age) : '',
+    gender: user?.gender || '',
+    address: user?.location || '',
+    emergencyContact: '',
+    emergencyRelation: '',
+    emergencyPhone: ''
+  };
+}
 
 export default function PatientProfile() {
   const { user, updateUserProfile } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [profileImage, setProfileImage] = useState<string>(user?.image || '');
   const [isEditing, setIsEditing] = useState(false);
-  const [profile, setProfile] = useState({
-    name: user?.name || 'Rahul Patil',
-    email: user?.email || 'rahul.patil@example.com',
-    phone: user?.phone ? formatIndianPhoneInput(user.phone) : INDIAN_PHONE_PREFIX,
-    dob: '12 May 1998',
-    gender: 'Male',
-    address: '456 Oak Avenue, High Street, New York, NY 10012',
-    emergencyContact: 'Sunita Patil',
-    emergencyRelation: 'Spouse',
-    emergencyPhone: '+91 9876543210'
-  });
+  const [profile, setProfile] = useState(() => buildProfileState(user));
+
+  useEffect(() => {
+    setProfile(buildProfileState(user));
+    setProfileImage(user?.image || '');
+  }, [user]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -33,10 +43,17 @@ export default function PatientProfile() {
     e.target.value = '';
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (user) {
-      updateUserProfile(user.id, { name: profile.name, email: profile.email, phone: profile.phone, image: profileImage });
+      await updateUserProfile(user.id, {
+        name: profile.name,
+        phone: profile.phone,
+        location: profile.address,
+        age: profile.age ? Number(profile.age) : undefined,
+        gender: profile.gender || undefined,
+        image: profileImage
+      });
     }
     setIsEditing(false);
     alert('Profile updated successfully!');
@@ -86,8 +103,8 @@ export default function PatientProfile() {
                   </button>
                 )}
               </div>
-              <h2 className="text-xl font-bold text-dark mb-1">{profile.name}</h2>
-              <p className="text-sm text-secondary-text mb-6">Patient ID: CC-P-00234</p>
+              <h2 className="text-xl font-bold text-dark mb-1">{profile.name || user?.username || 'Patient'}</h2>
+              <p className="text-sm text-secondary-text mb-6">Patient ID: {user?.id || '—'}</p>
               <div className="flex justify-center gap-2">
                 <span className="px-3 py-1 bg-green-100 text-green-700 text-[10px] font-black uppercase rounded-full">Verified</span>
               </div>
@@ -105,7 +122,7 @@ export default function PatientProfile() {
                       onChange={e => setProfile({...profile, emergencyContact: e.target.value})}
                     />
                   ) : (
-                    <p className="text-sm font-bold text-dark">{profile.emergencyContact}</p>
+                    <p className="text-sm font-bold text-dark">{profile.emergencyContact || 'Not provided'}</p>
                   )}
                 </div>
                 <div>
@@ -117,7 +134,7 @@ export default function PatientProfile() {
                       onChange={e => setProfile({...profile, emergencyRelation: e.target.value})}
                     />
                   ) : (
-                    <p className="text-sm font-bold text-dark">{profile.emergencyRelation}</p>
+                    <p className="text-sm font-bold text-dark">{profile.emergencyRelation || 'Not provided'}</p>
                   )}
                 </div>
                 <div>
@@ -133,7 +150,7 @@ export default function PatientProfile() {
                       onChange={e => setProfile({...profile, emergencyPhone: formatIndianPhoneInput(e.target.value)})}
                     />
                   ) : (
-                    <p className="text-sm font-bold text-dark">{profile.emergencyPhone}</p>
+                    <p className="text-sm font-bold text-dark">{profile.emergencyPhone || 'Not provided'}</p>
                   )}
                 </div>
               </div>
@@ -159,10 +176,9 @@ export default function PatientProfile() {
                   <div>
                     <label className="label">Email Address</label>
                     <input 
-                      disabled={!isEditing}
+                      disabled
                       className="input-field disabled:bg-medical-cyan/30" 
                       value={profile.email}
-                      onChange={e => setProfile({...profile, email: e.target.value})}
                     />
                   </div>
                   <div>
@@ -179,13 +195,28 @@ export default function PatientProfile() {
                     />
                   </div>
                   <div>
-                    <label className="label">Date of Birth</label>
+                    <label className="label">Age</label>
                     <input 
+                      type="number"
                       disabled={!isEditing}
                       className="input-field disabled:bg-medical-cyan/30" 
-                      value={profile.dob}
-                      onChange={e => setProfile({...profile, dob: e.target.value})}
+                      value={profile.age}
+                      onChange={e => setProfile({...profile, age: e.target.value})}
                     />
+                  </div>
+                  <div>
+                    <label className="label">Gender</label>
+                    <select
+                      disabled={!isEditing}
+                      className="input-field disabled:bg-medical-cyan/30"
+                      value={profile.gender}
+                      onChange={e => setProfile({...profile, gender: e.target.value})}
+                    >
+                      <option value="">Select Gender</option>
+                      <option value="Male">Male</option>
+                      <option value="Female">Female</option>
+                      <option value="Other">Other</option>
+                    </select>
                   </div>
                 </div>
                 <div>
@@ -199,7 +230,17 @@ export default function PatientProfile() {
                 </div>
                 {isEditing && (
                   <div className="pt-4 flex justify-end gap-4">
-                    <button type="button" onClick={() => setIsEditing(false)} className="btn-secondary">Discard</button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfile(buildProfileState(user));
+                        setProfileImage(user?.image || '');
+                        setIsEditing(false);
+                      }}
+                      className="btn-secondary"
+                    >
+                      Discard
+                    </button>
                     <button type="submit" className="btn-primary">Save Changes</button>
                   </div>
                 )}
