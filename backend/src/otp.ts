@@ -25,31 +25,32 @@ export function isValidEmail(email: string): boolean {
 
 export class EmailNotConfiguredError extends Error {
   constructor() {
-    super('Email service is not configured. Set SMTP_HOST, SMTP_USER, and SMTP_PASS (or RESEND_API_KEY) in .env.');
+    super('Email service is not configured. Set BREVO_API_KEY, RESEND_API_KEY, or SMTP_* in environment variables.');
   }
 }
 
 export async function sendEmail(to: string, subject: string, text: string, html?: string): Promise<void> {
-  const smtpHost = process.env.SMTP_HOST?.trim();
-  const smtpUser = process.env.SMTP_USER?.trim();
-  const smtpPass = process.env.SMTP_PASS?.replace(/\s+/g, '');
-
-  if (smtpHost && smtpUser && smtpPass) {
-    const port = Number(process.env.SMTP_PORT || 587);
-    const transporter = nodemailer.createTransport({
-      host: smtpHost,
-      port,
-      secure: port === 465,
-      auth: { user: smtpUser, pass: smtpPass },
+  const brevoKey = process.env.BREVO_API_KEY?.trim();
+  if (brevoKey) {
+    const senderEmail = process.env.SMTP_USER?.trim() || 'bauchkarpranoti@gmail.com';
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': brevoKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        sender: { name: 'MediCare', email: senderEmail },
+        to: [{ email: to }],
+        subject,
+        textContent: text,
+        ...(html ? { htmlContent: html } : {}),
+      }),
     });
-
-    await transporter.sendMail({
-      from: process.env.EMAIL_FROM?.trim() || `MediCare <${smtpUser}>`,
-      to,
-      subject,
-      text,
-      ...(html ? { html } : {}),
-    });
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      throw new Error(`Failed to send email via Brevo${errText ? `: ${errText}` : ''}`);
+    }
     return;
   }
 
@@ -65,7 +66,41 @@ export async function sendEmail(to: string, subject: string, text: string, html?
       body: JSON.stringify({ from, to: [to], subject, text, ...(html ? { html } : {}) }),
     });
     if (!response.ok) {
-      throw new Error('Failed to send email via Resend');
+      const errText = await response.text().catch(() => '');
+      throw new Error(`Failed to send email via Resend${errText ? `: ${errText}` : ''}`);
+    }
+    return;
+  }
+
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS?.replace(/\s+/g, '');
+
+  if (smtpHost && smtpUser && smtpPass) {
+    const port = Number(process.env.SMTP_PORT || 587);
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port,
+      secure: port === 465,
+      auth: { user: smtpUser, pass: smtpPass },
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 8000,
+    });
+
+    try {
+      await transporter.sendMail({
+        from: process.env.EMAIL_FROM?.trim() || `MediCare <${smtpUser}>`,
+        to,
+        subject,
+        text,
+        ...(html ? { html } : {}),
+      });
+    } catch (err: any) {
+      if (err?.code === 'ETIMEDOUT' || err?.code === 'ECONNREFUSED') {
+        throw new Error('SMTP connection timed out (Render free tier blocks outbound SMTP ports 587/465). Please set BREVO_API_KEY or RESEND_API_KEY in Render Environment Variables.');
+      }
+      throw err;
     }
     return;
   }
